@@ -29,6 +29,8 @@ $py = ".\.venv\Scripts\python.exe"
 & $py -m unittest discover -s tests
 ```
 
+角色需要穿窗、从剧情转入自由互动再回到剧情时，可先用 [Blender 穿窗与角色交接检查](docs/portal.md) 验证蒙皮主体。这一步独立于刚体导出，不会将骨骼动画转换成 USDZ。
+
 先按 [工程规范与数据格式](docs/contract.md) 准备自己的刚体演出。下面的相对路径仅为占位符。导出会拒绝覆盖已有目录。
 
 ```powershell
