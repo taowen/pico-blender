@@ -1,0 +1,55 @@
+# pico-blender
+
+面向 PICO MR 空间演出的 Blender 工具与制作工作流。让美术师在 Blender 里决定造型、表演和视觉目标，让开发者能用同一姿势和视角检查转换损失。
+
+本仓库只维护工具源码、测试、操作文档和空白表格。请将项目母版、素材、演出数据、截图与构建产物保存在独立项目中。这里没有角色、动画资源、播放器或 SDK。
+
+## 从哪个阶段开始
+
+| 阶段 | 核心工具 | 评审时要回答的问题 |
+| --- | --- | --- |
+| 美术设计 | 生图工具、绘画工具 | 从预定距离看，轮廓、色彩和视线能否引导注意力？ |
+| 高质量建模 | Blender Sculpt | 转到侧后方，造型、厚度与手工细节是否仍然成立？ |
+| 拓扑与材质 | Blender、纹理绘制工具 | 哪些细节影响轮廓，哪些可以烘进贴图？ |
+| 表演设计 | Blender Rig、Graph Editor | 静音原速看，动作的意图、重量与接触能否读懂？ |
+| 离线视觉母版 | Blender Cycles | 哪些光影必须保住，哪些可以随现实环境变化？ |
+| 实时还原 | 本仓库的转换、烘焙、预览工具 | 同机位下损失发生在几何、材质、动作还是光照？ |
+| 空间演出 | PICO 与宿主应用 | 真机上的尺度、融合、音画同步和持续性能是否达标？ |
+
+阅读 [七阶段工作流](docs/workflow.md)，在自己的项目中填写 [镜头评审表](templates/review.md)。每轮只改一个主要变量，保留旧版和新版本的对照证据。
+
+## 快速使用
+
+已测试 Windows、CPython 3.11、Blender Python 4.5.3 和 AMD Radeon 890M。用独立 Python 环境运行脚本。桌面预览和可选遮蔽烘焙需要 OpenGL 3.3，视频编码另需 PATH 中有支持 libx264 的 FFmpeg。
+
+```powershell
+py -3.11 -m venv .venv
+$py = ".\.venv\Scripts\python.exe"
+& $py -m pip install -r requirements.txt
+& $py -m unittest discover -s tests
+```
+
+先按 [工程规范与数据格式](docs/contract.md) 准备自己的刚体演出。下面的相对路径仅为占位符。导出会拒绝覆盖已有目录。
+
+```powershell
+$scene = "../my-show/export.blend"
+$out = "../my-show/build/take01"
+& $py tools/export.py $scene $out --ao 0.03
+& $py tools/verify.py $out
+& $py tools/reference.py $scene ../my-show/master.png --view near --still 0.5
+& $py tools/preview.py $out ../my-show/runtime.png --view near --still 0.5
+& $py tools/preview.py $out ../my-show/motion.mp4 --view standing --clip 0 1
+```
+
+将导出目录中的文件放到已适配该协议的宿主应用 assets 根目录，打包后可验证 APK 内副本。
+
+```powershell
+& $py tools/verify.py $out --apk ../my-show/app.apk
+```
+
+## 目前能验证什么
+
+- 导出器在单独进程打开 Blender 文件，不写回母版。它采样刚体世界变换，保留分裂法线、UV 接缝、材质分组和底色 PNG。可用集显烘焙网格自身的环境遮蔽。
+- 回读工具检查 USDZ 坐标轴、单位、三角形、法线、贴图、动画长度和可选的 APK 文件一致性。参考渲染会检查 Blender 相机与桌面投影的像素误差。
+- 桌面预览用近似照明对比材质和运动。与 Cycles 对照时请保留明暗差异。设备透视、动态光照、双眼视差、声音、交互、掉帧和温升要另行实测。
+- 导出范围为不透明刚体。骨骼蒙皮、表情、布料模拟、复杂节点、动态阴影和音频打包还未接入。请保留可编辑高模和绑定。

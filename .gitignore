@@ -1,0 +1,13 @@
+# Only source files and documentation belong in this repository.
+*
+!*/
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/tools/*.py
+!/tests/*.py
+!/docs/*.md
+!/templates/*.md
+.venv/
+build/
+__pycache__/
