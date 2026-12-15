@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from actor import export
 from editor import stage as stage_actor
 from markers import select, timeline
+from pico_blender.routes import Interaction
 from portal_route import gate_matrix, route, verify_reference
 from rehearse import compose, read_track
 
@@ -53,6 +54,15 @@ class ActorTests(unittest.TestCase):
             )
             self.assertGreater(check["marginM"], 0.0)
             self.assertEqual(check["states"][-1]["state"], "inside")
+            with self.assertRaisesRegex(ValueError, "room clearance"):
+                route(
+                    output,
+                    window,
+                    2.0,
+                    0.01,
+                    3,
+                    interaction=Interaction(5, 10, 12, 0.1),
+                )
             (base / "Sources/Scenes").mkdir(parents=True)
             (base / "fixture.spatialproject").touch()
             scene_path = stage_actor(output, base, "Take")

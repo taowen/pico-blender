@@ -6,9 +6,9 @@
 
 ## 从一个能在模拟器里动起来的角色开始
 
-[Glow 实测分析与 PICO 能力边界](docs/glow.md) · [单角色打包与运行](docs/editor.md) · [最小宿主代码](templates/actor-probe.md) · [原生 Portal 与整身穿越](docs/portal-runtime.md)
+[Glow 实测分析与 PICO 能力边界](docs/glow.md) · [单角色打包与运行](docs/editor.md) · [最小宿主代码](templates/actor-probe.md) · [原生 Portal 与整身穿越](docs/portal-runtime.md) · [限定范围跟随、失去输入与按时归位](docs/interaction.md)
 
-从 Blender 导出单骨架角色，保留可替换的根路线。用官方 Spatial Editor 打出 Bundle，按实际场景键加载，再对照控制器时间和画面。原创鳐鱼已在 6.3.0 模拟器中验证双翼动作与预编路线的原生 Portal 穿越。完整剧情、交互和真机表现需要独立验收。
+从 Blender 导出单骨架角色，保留可替换的根路线。用官方 Spatial Editor 打出 Bundle，按实际场景键加载，再对照控制器时间和画面。原创鳐鱼已在 6.3.0 模拟器中验证双翼动作与预编路线的原生 Portal 穿越。交互模板支持受限跟随和定时归位，已做 SDK 编译与 JVM 测试。完整剧情、真实手势和真机表现需要独立验收。
 
 ## 先按作品选路线
 

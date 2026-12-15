@@ -10,14 +10,8 @@ from collections import Counter
 from pathlib import Path
 from zipfile import ZipFile
 
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def read(path):
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+from pico_blender.files import digest as digest  # noqa: PLC0414 - public compatibility export
+from pico_blender.files import read as read  # noqa: PLC0414 - public compatibility export
 
 
 def stage(folder, project, name):

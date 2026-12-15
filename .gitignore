@@ -11,4 +11,6 @@
 .venv/
 build/
 __pycache__/
-!/templates/PortalProbe.kt
+!/tools/pico_blender/*.py
+!/templates/*.kt
+!/tests/*.kt

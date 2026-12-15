@@ -5,6 +5,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from pico_blender.routes import Interaction
+from pico_blender.transforms import rigid_poses
 from portal_log import analyze
 from portal_route import extent, gate_matrix, required_distance
 
@@ -59,3 +61,54 @@ class WindowTests(unittest.TestCase):
             analyze(plan, rows + ["frame=5 time=0 skew=0"])
         with self.assertRaises(ValueError):
             analyze(dict(plan, tracks={"Wing": 0}), rows)
+
+    def test_interaction_contract(self):
+        for args in [(2, 2, 3, 0.1), (1, 2, 4, 0.1), (1, 2, 3, float("nan"))]:
+            with self.assertRaises(ValueError):
+                Interaction(*args).validate(1, 3)
+        ball = Interaction(1, 2, 3, 0.2)
+        self.assertEqual(ball.radius_at(3), 0.2)
+        self.assertEqual(ball.radius_at(3.5), 0)
+        self.assertAlmostEqual(
+            required_distance(np.array([[0.0, 0.0, 1.0]]), np.ones(2), 0.2),
+            1 + 0.2 * np.sqrt(2),
+        )
+
+    def test_rejoin_telemetry(self):
+        plan = {
+            "firstFrame": 5,
+            "fps": 10,
+            "poses": [None] * 11,
+            "interaction": {"start": 6, "release": 9, "rejoin": 12, "radius": 0.2},
+            "check": {"states": [{"frame": 5}]},
+        }
+        rows = [
+            "skin=Wing resources=[Fly] index=0",
+            "frame=7 time=.2 skew=0 phase=FOLLOW shift=.15",
+            "frame=10 time=.5 skew=0 phase=RETURN shift=.1",
+            "frame=13 time=.8 skew=0 phase=AUTHORED shift=0",
+        ]
+        self.assertEqual(analyze(plan, rows)["interaction"]["cyclesWithTarget"], [0])
+        analyze(plan, rows, require_follow=True)
+        for absent in [
+            [r.replace("FOLLOW", "DRIFT") for r in rows],
+            [r.split("shift=")[0] + "shift=0" if "shift=" in r else r for r in rows],
+        ]:
+            analyze(plan, absent)
+            with self.assertRaisesRegex(ValueError, "No cycle"):
+                analyze(plan, absent, require_follow=True)
+        for bad in [
+            rows[:-1],
+            rows[:3] + [rows[-1] + ".1"],
+            [r.replace(".15", ".3") for r in rows],
+            [r.replace("RETURN", "FOLLOW") for r in rows],
+        ]:
+            with self.assertRaises(ValueError):
+                analyze(plan, bad)
+
+    def test_reject_perspective_and_reflections(self):
+        for i, j in [(3, 0), (0, 0)]:
+            m = np.eye(4)
+            m[i, j] = -1
+            with self.assertRaisesRegex(ValueError, "rigid"):
+                list(rigid_poses([m]))

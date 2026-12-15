@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import numpy as np
+from pico_blender.transforms import rigid_poses
 from pxr import Gf, Usd, UsdGeom
 
 
@@ -43,15 +44,11 @@ def compose(asset, output, frames, fps, matrices):
     stage.SetDefaultPrim(motion.GetPrim())
     translate = motion.AddTranslateOp()
     orient = motion.AddOrientOp(UsdGeom.XformOp.PrecisionDouble)
-    previous = None
-    for frame, matrix in zip(range(first, last + 1), matrices, strict=True):
-        m = Gf.Matrix4d(np.array(matrix, dtype=float).T.tolist())
-        q = m.ExtractRotationQuat().GetNormalized()
-        if previous is not None and Gf.Dot(previous, q) < 0:
-            q = -q
-        translate.Set(m.ExtractTranslation(), frame)
+    for frame, (position, q) in zip(
+        range(first, last + 1), rigid_poses(matrices), strict=True
+    ):
+        translate.Set(position, frame)
         orient.Set(q, frame)
-        previous = q
     # Author the reference on the layer, so its relative path resolves
     # against the destination directory, never the process working directory.
     from pxr import Sdf

@@ -1,6 +1,6 @@
 # 原生 Portal 与整身穿越排演
 
-用同一个原地角色包，验证角色在窗口内、越过边界、进入房间、再次穿越、完全返回五个阶段。桌面检查使用导出后的蒙皮和附件。运行时由真实 Portal 处理可见性，骨骼控制器的时间驱动外层位姿。此示例是预编动作的诊断程序，未实现手部交互、动态路径规划或生产用重播。
+用同一个原地角色包，验证角色在窗口内、越过边界、进入房间、再次穿越、完全返回五个阶段。桌面检查使用导出后的蒙皮和附件。运行时由真实 Portal 处理可见性，骨骼控制器的时间驱动外层位姿。默认使用预编动作。可选的[交互流程](interaction.md)支持有限范围跟随和定时归位，尚未实现自由路径规划或生产用重播。
 
 ## 先校正三个坐标系
 
@@ -28,12 +28,12 @@ python tools/portal_route.py $actor $bundle Sources/Scenes/Tide.usda ../study/bu
 
 ## 在 Spatial 应用中播放
 
-把 [PortalProbe.kt](../templates/PortalProbe.kt) 复制到现有 DefaultStage 对应的内容包，调整 package 行，替换单角色探针的 HomeStage，不要同时保留两份同名函数。把 portal.json 与回执指定的 .bundle 放入 app/src/main/assets 根目录。按[原有构建流程](editor.md)编译、核对 APK，在授权的独立模拟器中验证。
+把 [PortalProbe.kt](../templates/PortalProbe.kt)、[PortalRoute.kt](../templates/PortalRoute.kt) 和 [Interaction.kt](../templates/Interaction.kt) 一起复制到现有 DefaultStage 对应的内容包，调整 package 行，替换单角色探针的 HomeStage，不要同时保留两份同名函数。把 portal.json 与回执指定的 .bundle 放入 app/src/main/assets 根目录。按[原有构建流程](editor.md)编译、核对 APK，在授权的独立模拟器中验证。
 
 - 锚点下是两个同级实体。窗口有 ModelComponent、PortalMaterial 和 PortalComponent，目标是挂 PortalWorldComponent 的世界。开启裁剪和穿越。背景留在窗口世界，只有角色的父载体带 PortalCrossableComponent。
 - 控制器驱动角色局部动作。模板取第一条控制器时间，按单次时长取模，位置线性插值，朝向用四元数球面插值。每帧写载体变换并抽样其他控制器时间差。不要把第二个计时器当成同一演出时间。
 - 模板为重复取证最多循环 60 次。样例首尾位置不同，循环时会重置。正式演出需要单独设计结束及重播逻辑。clips 和 cues 随包传递，示例未自动执行声音、特效或 Timeline。
-- 仅用于单角色试验，静态窗、固定朝向、固定眼高假设。未实现运行时调窗、追踪丢失、多个角色或多组同名蒙皮实体。
+- 仅用于单角色试验，静态窗、固定朝向、固定眼高假设。未实现运行时调窗、多个角色或多组同名蒙皮实体。
 
 ## 检查日志
 

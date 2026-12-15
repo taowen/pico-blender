@@ -7,7 +7,6 @@ import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.animation.AnimationPlaybackController
 import com.pico.spatial.core.ecs.resource.*
 import com.pico.spatial.core.math.Color4
-import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.foundation.content.SpatialView
 import kotlinx.coroutines.*
@@ -15,32 +14,6 @@ import org.json.JSONObject
 import java.security.MessageDigest
 
 private const val TAG = "PortalProbe"
-private data class Pose(val position: Vector3, val rotation: Quat)
-private class Route(val json: JSONObject) {
-    val uri = json.getString("assetUri")
-    val key = json.getString("runtimeSceneKey")
-    val fps = json.getInt("fps")
-    val first = json.getInt("firstFrame")
-    val radius = json.getDouble("radiusM").toFloat()
-    val poses = json.getJSONArray("poses").let { rows ->
-        List(rows.length()) { i ->
-            val r = rows.getJSONArray(i)
-            fun v(j: Int) = r.getDouble(j).toFloat()
-            Pose(Vector3(v(0),v(1),v(2)), Quat(v(3),v(4),v(5),v(6)))
-        }
-    }
-    val duration = poses.lastIndex.toFloat() / fps
-    fun apply(transform: TransformComponent, seconds: Float): Int {
-        val frame = (seconds * fps).coerceIn(0f, poses.lastIndex.toFloat())
-        val i = frame.toInt()
-        val a = poses[i]
-        val b = poses[minOf(i+1,poses.lastIndex)]
-        transform.setPosition(Vector3.lerp(a.position,b.position,frame-i))
-        transform.setQuaternion(Quat.slerp(a.rotation,b.rotation,frame-i))
-        return first + i
-    }
-}
-
 private class Session {
     var bundle: AssetBundle? = null
     var root: Entity? = null
@@ -77,7 +50,8 @@ private fun backdrop(world: Entity) {
 }
 
 @Composable
-fun HomeStage() {
+fun HomeStage(target: TargetSource? = null) {
+    val currentTarget by rememberUpdatedState(target)
     val assets = LocalContext.current.assets
     val session = remember { Session() }
     SpatialView(initial = { content, _ ->
@@ -123,36 +97,9 @@ fun HomeStage() {
             world.addChild(carrier)
             carrier.addChild(actor)
             val transform = requireNotNull(carrier.components[TransformComponent::class.java])
-            route.apply(transform,0f)
+            route.apply(transform,0f,anchor,null)
             content.addEntity(anchor)
-            val tracks = route.json.optJSONObject("tracks")
-            val seen = mutableSetOf<String>()
-            for (skin in actor.findSkinnedMeshEntity()) {
-                val resources = skin.getAnimationResources()
-                val name = skin.getName()
-                check(seen.add(name)) { "Ambiguous skin name $name" }
-                val selected = tracks?.getInt(name) ?: 0
-                require(selected in resources.indices) { "Missing track $selected on $name" }
-                Log.i(TAG,"skin=$name resources=${resources.map { it.getName() }} index=$selected")
-                val controller = skin.playAnimation(resources[selected].repeat(60))
-                session.players.add(controller)
-                check(kotlin.math.abs(controller.getDuration()-route.duration)<.01f)
-            }
-            require(tracks == null || seen.size == tracks.length()) { "Unknown skin in track map" }
-            val clock = session.players.first()
-            var last = -1
-            while (currentCoroutineContext().isActive && !session.disposed && clock.valid) {
-                kotlinx.coroutines.android.awaitFrame()
-                if (session.disposed || !clock.valid) break
-                val time = clock.getTime()
-                if (clock.isComplete()) break
-                val frame = route.apply(transform,time % route.duration)
-                if (last / 6 != frame / 6 || last < 0) {
-                    val delta = session.players.maxOf { kotlin.math.abs(it.getTime()-time) }
-                    Log.i(TAG,"frame=$frame time=$time skew=$delta")
-                }
-                last = frame
-            }
+            play(session, route, actor, anchor, transform) { currentTarget }
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
@@ -161,4 +108,40 @@ fun HomeStage() {
         }
     })
     DisposableEffect(session) { onDispose { session.release() } }
+}
+
+
+private suspend fun play(
+    session: Session, route: Route, actor: Entity, anchor: Entity,
+    transform: TransformComponent, target: () -> TargetSource?
+) {
+    val tracks = route.json.optJSONObject("tracks")
+    val seen = mutableSetOf<String>()
+    for (skin in actor.findSkinnedMeshEntity()) {
+        val resources = skin.getAnimationResources()
+        val name = skin.getName()
+        check(seen.add(name)) { "Ambiguous skin name $name" }
+        val selected = tracks?.getInt(name) ?: 0
+        require(selected in resources.indices) { "Missing track $selected on $name" }
+        Log.i(TAG,"skin=$name resources=${resources.map { it.getName() }} index=$selected")
+        val controller = skin.playAnimation(resources[selected].repeat(60))
+        session.players.add(controller)
+        check(kotlin.math.abs(controller.getDuration()-route.duration)<.01f)
+    }
+    require(tracks == null || seen.size == tracks.length()) { "Unknown skin in track map" }
+    val clock = session.players.first()
+    var last = -1
+    while (currentCoroutineContext().isActive && !session.disposed && clock.valid) {
+        kotlinx.coroutines.android.awaitFrame()
+        if (session.disposed || !clock.valid) break
+        val time = clock.getTime()
+        if (clock.isComplete()) break
+        val previous = route.phase
+        val frame = route.apply(transform, time, anchor, target())
+        if (last / 6 != frame / 6 || last < 0 || previous != route.phase) {
+            val delta = session.players.maxOf { kotlin.math.abs(it.getTime()-time) }
+            Log.i(TAG,"frame=$frame time=$time skew=$delta phase=${route.phase} shift=${route.shift.length()}")
+        }
+        last = frame
+    }
 }

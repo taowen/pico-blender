@@ -1,7 +1,6 @@
 """Export a reusable in-place character and verify every vertex with OpenUSD."""
 
 import argparse
-import hashlib
 import json
 import subprocess
 import sys
@@ -10,28 +9,11 @@ from pathlib import Path
 
 import numpy as np
 from markers import timeline
+from pico_blender.files import digest
+from pico_blender.skinning import Rig
+from pico_blender.skinning import deform as deform  # noqa: PLC0414 - public compatibility export
 from pxr import Ar, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils
 from rehearse import compose
-
-
-def deform(target, query, frame, points):
-    if target.HasBlendShapes():
-        shape = UsdSkel.BlendShapeQuery(UsdSkel.BindingAPI(target.GetPrim()))
-        weights = query.GetAnimQuery().ComputeBlendShapeWeights(frame)
-        mapper = target.GetBlendShapeMapper()
-        if mapper:
-            weights = mapper.Remap(weights)
-        if not shape.ComputeDeformedPoints(
-            *shape.ComputeSubShapeWeights(weights),
-            shape.ComputeBlendShapePointIndices(),
-            shape.ComputeSubShapePointOffsets(),
-            points,
-        ):
-            raise ValueError("Could not evaluate blend shapes")
-    if not target.ComputeSkinnedPoints(
-        query.ComputeSkinningTransforms(frame), points, frame
-    ):
-        raise ValueError(f"Could not skin {target.GetPrim().GetPath()} at {frame}")
 
 
 def verify(folder, source, tolerance):
@@ -67,22 +49,10 @@ def verify(folder, source, tolerance):
         ):
             raise ValueError(f"Residual object motion at frame {frame}")
     stage = Usd.Stage.Open(str(folder / "rehearsal.usda"))
-    prims = list(stage.Traverse())
-    roots = [UsdSkel.Root(p) for p in prims if p.IsA(UsdSkel.Root)]
-    skeletons = [p for p in prims if p.IsA(UsdSkel.Skeleton)]
-    if len(roots) != 1 or len(skeletons) != 1:
-        raise ValueError("Expected one rig per USDZ")
-    cache = UsdSkel.Cache()
-    cache.Populate(roots[0], Usd.PrimDefaultPredicate)
-    bindings = cache.ComputeSkelBindings(roots[0], Usd.PrimDefaultPredicate)
-    if len(bindings) != 1:
-        raise ValueError("Missing or ambiguous binding")
-    query = cache.GetSkelQuery(bindings[0].GetSkeleton())
-    targets = {t.GetPrim().GetPath(): t for t in bindings[0].GetSkinningTargets()}
+    rig = Rig(stage)
+    prims, query, targets = rig.prims, rig.query, rig.targets
     if len(targets) != source["skins"]:
         raise ValueError("Skin binding count changed")
-    if not query.GetAnimQuery() or not targets:
-        raise ValueError("Missing animation or skinning targets")
     if len(query.GetJointOrder()) > 512:
         raise ValueError("More than 512 joints in the exported Spatial Editor skeleton")
     peak_influences = 0
@@ -117,21 +87,11 @@ def verify(folder, source, tolerance):
     with (folder / "world.f32").open("rb") as stream:
         for offset in range(len(source["roots"])):
             frame = source["frames"][0] + offset
-            xf = UsdGeom.XformCache(frame)
+            sample = rig.sample(frame)
             for name, count in source["meshes"].items():
-                mesh = meshes[name]
-                points = mesh.GetPointsAttr().Get(frame)
-                if len(points) != count or mesh.ComputeVisibility(frame) == "invisible":
-                    raise ValueError(
-                        f"Topology or visibility mismatch: {name} at {frame}"
-                    )
-                prim = mesh.GetPrim()
-                target = targets.get(prim.GetPath())
-                if target:
-                    deform(target, query, frame, points)
-                    prim = query.GetPrim()
-                world = np.array(xf.GetLocalToWorldTransform(prim)).T
-                actual = np.asarray(points) @ world[:3, :3].T + world[:3, 3]
+                actual = sample.points(meshes[name])
+                if len(actual) != count:
+                    raise ValueError(f"Topology mismatch: {name} at {frame}")
                 expected = np.fromfile(stream, "<f4", count * 3).reshape(count, 3)
                 delta = np.linalg.norm(expected - actual, axis=1)
                 if not np.isfinite(delta).all() or delta.max() > tolerance:
@@ -203,8 +163,7 @@ def export(blend, rig, output, tolerance=0.001, cache_mib=512, clip=None):
             data["roots"],
         )
         stats = verify(work, data, tolerance)
-        with (work / "actor.usdz").open("rb") as asset:
-            sha = hashlib.file_digest(asset, "sha256").hexdigest()
+        sha = digest(work / "actor.usdz")
         manifest = {
             "assetSha256": sha,
             "version": 1,
