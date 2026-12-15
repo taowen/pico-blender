@@ -13,7 +13,9 @@ from pxr import Usd, UsdGeom
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from actor import export
+from editor import stage as stage_actor
 from markers import select, timeline
+from portal_route import gate_matrix, route, verify_reference
 from rehearse import compose, read_track
 
 
@@ -43,6 +45,20 @@ class ActorTests(unittest.TestCase):
             for key in ("skinned", "shapes", "joints", "textures"):
                 self.assertEqual(stats[key], 1)
             self.assertLess(stats["peak"]["error_m"], 1e-5)
+            # Reopen the verified USDZ. Source +X is the viewer-facing direction.
+            window = gate_matrix([0.5, 0.1, -2], [1, 0, 0], [0, 1, 0])
+            check = route(output, window, 2.0, 0.01, 3)["check"]
+            self.assertEqual(
+                [c["direction"] for c in check["crossings"]], ["out", "in"]
+            )
+            self.assertGreater(check["marginM"], 0.0)
+            self.assertEqual(check["states"][-1]["state"], "inside")
+            (base / "Sources/Scenes").mkdir(parents=True)
+            (base / "fixture.spatialproject").touch()
+            scene_path = stage_actor(output, base, "Take")
+            verify_reference(base, scene_path, data["assetSha256"])
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                verify_reference(base, scene_path, "stale")
             asset = output / "actor.usdz"
             with ZipFile(asset) as archive:
                 self.assertIn("textures/stripe.png", archive.namelist())
