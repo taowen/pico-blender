@@ -6,6 +6,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from influences import prepare
 from markers import select
 from mathutils import Matrix
 
@@ -123,6 +124,7 @@ def sample(source, rig_name, folder, limit, clip):
                 points = (co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]) @ basis.T
                 points.astype("<f4").tofile(stream)
     data = {
+        "weightChanges": prepare(meshes, arm),
         "meshes": names,
         "frames": [frames.start, frames[-1]],
         "fps": scene.render.fps,

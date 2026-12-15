@@ -72,6 +72,24 @@ class ActorTests(unittest.TestCase):
                 np.testing.assert_allclose(matrix.ExtractTranslation(), xyz, atol=1e-6)
                 del stem, stage
 
+    def test_top_four_delivery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "weighted.blend"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(Path(__file__).with_name("build_actor.py")),
+                    str(source),
+                    "--five",
+                ],
+                cwd=tmp,
+                check=True,
+            )
+            info = export(source, "Stem", Path(tmp) / "out")["verification"]
+            self.assertEqual(info["weightChanges"]["trimmedVertices"], 8)
+            self.assertEqual(info["maxInfluences"], 4)
+            self.assertGreater(info["peak"]["error_m"], 1e-6)
+
     def test_shared_endpoint_cue(self):
         source = {
             "frames": [1, 9],

@@ -1,6 +1,7 @@
 """Export a reusable in-place character and verify every vertex with OpenUSD."""
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -82,6 +83,21 @@ def verify(folder, source, tolerance):
         raise ValueError("Skin binding count changed")
     if not query.GetAnimQuery() or not targets:
         raise ValueError("Missing animation or skinning targets")
+    if len(query.GetJointOrder()) > 512:
+        raise ValueError("More than 512 joints in the exported Spatial Editor skeleton")
+    peak_influences = 0
+    for path_key, target in targets.items():
+        _, weights = target.ComputeJointInfluences()
+        values = np.asarray(weights).reshape(-1, target.GetNumInfluencesPerComponent())
+        if (
+            not np.isfinite(values).all()
+            or (values < 0).any()
+            or not np.allclose(values.sum(axis=1), 1, atol=1e-5)
+        ):
+            raise ValueError(f"{path_key}: invalid joint weights")
+        peak_influences = max(peak_influences, int((values > 0).sum(axis=1).max()))
+        if peak_influences > 4:
+            raise ValueError(f"{path_key}: more than four influences after export")
     shapes = sum(p.IsA(UsdSkel.BlendShape) for p in prims)
     if shapes != source["shapes"]:
         raise ValueError("Shape key count changed")
@@ -131,6 +147,8 @@ def verify(folder, source, tolerance):
                     }
     return {
         "peak": peak,
+        "maxInfluences": peak_influences,
+        "weightChanges": source["weightChanges"],
         "joints": len(query.GetJointOrder()),
         "shapes": shapes,
         "materials": sum(p.IsA(UsdShade.Material) for p in prims),
@@ -185,7 +203,10 @@ def export(blend, rig, output, tolerance=0.001, cache_mib=512, clip=None):
             data["roots"],
         )
         stats = verify(work, data, tolerance)
+        with (work / "actor.usdz").open("rb") as asset:
+            sha = hashlib.file_digest(asset, "sha256").hexdigest()
         manifest = {
+            "assetSha256": sha,
             "version": 1,
             "asset": "actor.usdz",
             "frames": data["frames"],

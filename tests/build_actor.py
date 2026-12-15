@@ -16,12 +16,23 @@ scene.timeline_markers.new("cue:chime", frame=10)
 bpy.ops.object.armature_add()
 arm = bpy.context.object
 arm.name = "Stem"
+multi = "--five" in sys.argv
+if multi:
+    bpy.ops.object.mode_set(mode="EDIT")
+    for i in range(4):
+        bone = arm.data.edit_bones.new(f"Sibling{i}")
+        bone.head = (0, 0, 0)
+        bone.tail = (0, 0, 1)
+    bpy.ops.object.mode_set(mode="OBJECT")
 joint = arm.pose.bones[0]
 joint.rotation_mode = "XYZ"
 bpy.ops.mesh.primitive_cube_add(size=0.3)
 obj = bpy.context.object
 obj.parent = arm
 obj.vertex_groups.new(name=joint.name).add(range(8), 1.0, "REPLACE")
+if multi:
+    for i in range(4):
+        obj.vertex_groups.new(name=f"Sibling{i}").add(range(8), 0.0001, "REPLACE")
 obj.modifiers.new("Skin", "ARMATURE").object = arm
 obj.shape_key_add(name="Basis")
 key = obj.shape_key_add(name="Flex")
