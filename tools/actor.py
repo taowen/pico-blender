@@ -1,6 +1,7 @@
 """Export a reusable in-place character and verify every vertex with OpenUSD."""
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -9,14 +10,11 @@ from pathlib import Path
 
 import numpy as np
 from markers import timeline
-from pico_blender.files import digest
-from pico_blender.skinning import Rig
-from pico_blender.skinning import deform as deform  # noqa: PLC0414 - public compatibility export
 from pxr import Ar, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils
-from rehearse import compose
+from skinning import Rig
 
 
-def verify(folder, source, tolerance):
+def verify(folder, source, tolerance, review=False):
     path = folder / "actor.usdz"
     stage = Usd.Stage.Open(str(path))
     if (
@@ -36,9 +34,7 @@ def verify(folder, source, tolerance):
         for asset in assets
     ):
         raise ValueError(f"Unresolved or external assets: {missing}, {assets}")
-    asset_stage = stage
-    # The actor's parent-space route must live only on the outer
-    # rehearsal transform. Check this even if all the meshes are static.
+    # Root motion belongs to the sidecar, never to the in-place rig.
     skel_roots = [p for p in stage.Traverse() if p.IsA(UsdSkel.Root)]
     if len(skel_roots) != 1:
         raise ValueError("Expected a single in-place skeletal root")
@@ -48,7 +44,6 @@ def verify(folder, source, tolerance):
             np.array(local.GetLocalTransformation(frame)), np.eye(4), atol=1e-5
         ):
             raise ValueError(f"Residual object motion at frame {frame}")
-    stage = Usd.Stage.Open(str(folder / "rehearsal.usda"))
     rig = Rig(stage)
     prims, query, targets = rig.prims, rig.query, rig.targets
     if len(targets) != source["skins"]:
@@ -84,12 +79,19 @@ def verify(folder, source, tolerance):
     if set(meshes) != set(source["meshes"]):
         raise ValueError(f"Mesh mismatch: {set(meshes) ^ set(source['meshes'])}")
     peak = {"error_m": -1.0}
+    if review:
+        errors = {
+            name: np.zeros(count, dtype=np.float32)
+            for name, count in source["meshes"].items()
+        }
     with (folder / "world.f32").open("rb") as stream:
         for offset in range(len(source["roots"])):
             frame = source["frames"][0] + offset
             sample = rig.sample(frame)
             for name, count in source["meshes"].items():
-                actual = sample.points(meshes[name])
+                actual = sample.points(
+                    meshes[name], np.asarray(source["roots"][offset])
+                )
                 if len(actual) != count:
                     raise ValueError(f"Topology mismatch: {name} at {frame}")
                 expected = np.fromfile(stream, "<f4", count * 3).reshape(count, 3)
@@ -98,6 +100,8 @@ def verify(folder, source, tolerance):
                     raise ValueError(
                         f"{name} frame {frame}, vertex {delta.argmax()}: {delta.max()} m"
                     )
+                if review:
+                    np.maximum(errors[name], delta, out=errors[name])
                 if delta.max() > peak["error_m"]:
                     peak = {
                         "error_m": float(delta.max()),
@@ -105,6 +109,10 @@ def verify(folder, source, tolerance):
                         "vertex": int(delta.argmax()),
                         "frame": frame,
                     }
+    if review:
+        with (folder / "errors.f32").open("wb") as stream:
+            for values in errors.values():
+                values.tofile(stream)
     return {
         "peak": peak,
         "maxInfluences": peak_influences,
@@ -115,22 +123,15 @@ def verify(folder, source, tolerance):
         "meshes": len(meshes),
         "skinned": len(targets),
         "vertices": sum(source["meshes"].values()),
-        "skeleton": str(
-            query.GetPrim()
-            .GetPath()
-            .ReplacePrefix("/Performance/Actor", asset_stage.GetDefaultPrim().GetPath())
-        ),
-        "animation": str(
-            query.GetAnimQuery()
-            .GetPrim()
-            .GetPath()
-            .ReplacePrefix("/Performance/Actor", asset_stage.GetDefaultPrim().GetPath())
-        ),
+        "skeleton": str(query.GetPrim().GetPath()),
+        "animation": str(query.GetAnimQuery().GetPrim().GetPath()),
         "textures": len(assets),
     }
 
 
-def export(blend, rig, output, tolerance=0.001, cache_mib=512, clip=None):
+def export(
+    blend, rig, output, tolerance=0.001, cache_mib=512, clip=None, review_blend=False
+):
     if not np.isfinite(tolerance) or tolerance <= 0 or cache_mib < 1:
         raise ValueError("Expected positive tolerance and cache size")
     dst = output.resolve()
@@ -155,15 +156,9 @@ def export(blend, rig, output, tolerance=0.001, cache_mib=512, clip=None):
         )
         data = json.loads((work / "source.json").read_text(encoding="utf8"))
         clips, cues = timeline(data)
-        compose(
-            work / "actor.usdz",
-            work / "rehearsal.usda",
-            data["frames"],
-            data["fps"],
-            data["roots"],
-        )
-        stats = verify(work, data, tolerance)
-        sha = digest(work / "actor.usdz")
+        stats = verify(work, data, tolerance, review_blend)
+        with (work / "actor.usdz").open("rb") as stream:
+            sha = hashlib.file_digest(stream, "sha256").hexdigest()
         manifest = {
             "assetSha256": sha,
             "version": 1,
@@ -178,7 +173,21 @@ def export(blend, rig, output, tolerance=0.001, cache_mib=512, clip=None):
         ready = work / "ready"
         ready.mkdir()
         (work / "actor.usdz").rename(ready / "actor.usdz")
-        (work / "rehearsal.usda").rename(ready / "rehearsal.usda")
+        if review_blend:
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(Path(__file__).with_name("review.py")),
+                    str(blend.resolve(strict=True)),
+                    str(work),
+                    str(stats["peak"]["frame"]),
+                    stats["peak"]["mesh"],
+                ],
+                cwd=work,
+                check=True,
+            )
+            (work / "review.blend").rename(ready / "review.blend")
         (ready / "performance.json").write_text(
             json.dumps(manifest, allow_nan=False), encoding="utf8"
         )
@@ -191,6 +200,11 @@ if __name__ == "__main__":
     parser.add_argument("blend", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--rig", required=True)
+    parser.add_argument(
+        "--review-blend",
+        action="store_true",
+        help="Save editable trimmed weights and a per-vertex error attribute",
+    )
     parser.add_argument("--clip", help="Only deliver the named clip and its cues")
     parser.add_argument("--tolerance", type=float, default=0.001)
     parser.add_argument("--cache-mib", type=int, default=512)

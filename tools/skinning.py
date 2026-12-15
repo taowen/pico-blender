@@ -1,10 +1,10 @@
-"""Single source of truth for in-place and composed USD skinning."""
+"""Evaluate the exported skin for comparison with Blender."""
 
 import numpy as np
 from pxr import Usd, UsdGeom, UsdSkel
 
 
-def deform(target, query, frame, points, transforms=None):
+def deform(target, query, frame, points, transforms):
     if target.HasBlendShapes():
         shape = UsdSkel.BlendShapeQuery(UsdSkel.BindingAPI(target.GetPrim()))
         weights = query.GetAnimQuery().ComputeBlendShapeWeights(frame)
@@ -19,7 +19,7 @@ def deform(target, query, frame, points, transforms=None):
         ):
             raise ValueError("Could not evaluate blend shapes")
     if not target.ComputeSkinnedPoints(
-        query.ComputeSkinningTransforms(frame) if transforms is None else transforms,
+        transforms,
         points,
         frame,
     ):

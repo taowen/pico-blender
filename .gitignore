@@ -1,4 +1,3 @@
-# Only source files and documentation belong in this repository.
 *
 !*/
 !/.gitignore
@@ -7,10 +6,5 @@
 !/tools/*.py
 !/tests/*.py
 !/docs/*.md
-!/templates/*.md
 .venv/
-build/
 __pycache__/
-!/tools/pico_blender/*.py
-!/templates/*.kt
-!/tests/*.kt
